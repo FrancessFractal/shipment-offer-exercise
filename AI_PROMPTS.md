@@ -439,3 +439,399 @@ Key design decisions in the tests:
 - Package-scoped rules check that **all** packages must pass (a single violating package fails the rule)
 - `failedReasons` assertions are kept loose (just checking non-empty strings) so they don't couple to specific wording
 
+# Me
+Please take a look at the readme to understand the assignment. Then, I'd like to look into implementing a scoring algorithm for this codebase. What strategies would you recommend?
+
+# AI
+[11 tools called]
+
+Great, I've read through the README and all the key source files. Here's my understanding of where things stand and my recommendations for the scoring algorithm.
+
+## Current State
+
+The codebase has a solid eligibility system in place, but the scoring pipeline is entirely missing. Specifically:
+
+1. **`Offer` type is incomplete** — it's missing the `score` and `reasoning` fields the README requires
+2. **`ShipmentService.getOffers()`** filters by eligibility and maps to offers, but doesn't score or sort
+3. The three available scoring dimensions per carrier are: **`costPerKg`** (→ total cost), **`deliveryDays`**, and **`environmentalImpact`** (lower = greener)
+
+## Scoring Strategy Recommendations
+
+### Strategy 1: Weighted Normalized Score ⭐ (Recommended)
+
+Normalize each factor to a 0–1 scale across the eligible carrier set, then combine with configurable weights.
+
+**How it works:**
+- For each factor (cost, delivery days, environmental impact), find the min and max among eligible carriers
+- Normalize: `normalizedScore = 1 - (value - min) / (max - min)` (inverted so lower cost/days/impact → higher score)
+- Combine: `score = w_cost × costScore + w_delivery × deliveryScore + w_env × envScore`
+- Default weights could be something like `{ cost: 0.4, delivery: 0.35, environment: 0.25 }`
+
+**Reasoning output example:**
+> "Score: 0.82 — Cost: 0.95 (weight 40%), Delivery: 0.70 (weight 35%), Environment: 0.75 (weight 25%)"
+
+**Pros:**
+- Simple, intuitive, highly explainable
+- Weights are configurable — could even become a request parameter later
+- Extensible: adding a new factor is just another weight + normalization
+- Plays well with the existing pattern of the codebase
+
+**Cons:**
+- Scores are *relative* to the eligible set — adding/removing a carrier can shift all scores
+- Edge case: if all carriers have the same value for a factor, normalization produces 0/0
+
+**Mitigation for cons:** Handle the edge case with a simple check (if min === max, all carriers get 1.0 for that factor). The relative-scoring property is actually a *feature* for ranking purposes, since the goal is to compare offers against each other.
+
+---
+
+### Strategy 2: Absolute Fixed-Scale Scoring
+
+Define fixed thresholds per factor and assign points based on which tier a value falls into.
+
+**How it works:**
+- e.g., Cost per kg: <12 → 10pts, <20 → 7pts, <30 → 4pts, ≥30 → 1pt
+- Same idea for delivery days and environmental impact
+- Sum the points across all factors
+
+**Pros:**
+- Scores are stable and independent of other carriers
+- Very easy to explain
+- Deterministic — same carrier always gets the same score regardless of competition
+
+**Cons:**
+- Thresholds are arbitrary and require domain knowledge to tune well
+- Less granular — carriers in the same tier look identical
+- Harder to extend: every new factor needs a new set of thresholds
+
+---
+
+### Strategy 3: TOPSIS (Multi-Criteria Decision Analysis)
+
+A formal method that ranks alternatives by their distance to the "ideal" and "anti-ideal" solutions.
+
+**Pros:** Mathematically rigorous, handles trade-offs elegantly
+**Cons:** Overkill for a 2–3 hour scope, harder to explain in a simple API response
+
+---
+
+## My Recommendation
+
+**Go with Strategy 1 (Weighted Normalized Score).** It hits the sweet spot of the assignment's priorities:
+
+- ✅ **Explainable** — the response can break down exactly how each factor contributed
+- ✅ **Extensible** — adding new factors or changing weights is trivial
+- ✅ **Clean abstractions** — fits naturally alongside your existing eligibility pattern
+- ✅ **Right-sized** — appropriate complexity for a 2–3 hour scope
+
+### Suggested Architecture
+
+Here's how I'd structure it to match the patterns already in the codebase:
+
+1. **Extend `Offer`** — add `score: number` and `reasoning: string` (or a structured `ScoringBreakdown` object for richer output)
+2. **New `scoringService.ts`** — a dedicated module with a `scoreOffers(offers: Offer[]) → ScoredOffer[]` function that:
+    - Normalizes across the offer set
+    - Applies weights
+    - Generates per-offer reasoning strings
+    - Returns offers sorted descending by score
+3. **Keep scoring separate from eligibility** — the shipment service orchestrates: filter → build offers → score → return
+4. **Define weights as a config constant** — easy to turn into a request parameter or environment variable later
+
+This mirrors the separation you already have (eligibility rules are separate from the carrier data, evaluated by a dedicated service). Scoring becomes another clean, testable layer.
+
+Want me to go ahead and implement this? If so, you'll want to switch to Agent mode.
+
+# Me
+I like the sound of strategy 1. How well would it work if we were to transition eligibility filtering and rank sorting into a mongo database?
+
+# AI
+Great question — this gets at the heart of future-proofing the design. Let me break it down.
+
+## Eligibility Filtering in MongoDB
+
+This actually transitions quite well. Your `EligibilityRule` type was already designed with MongoDB in mind (the comment on line 6 of `EligibilityRule.ts` even says so). There are two approaches:
+
+### Option A: Flatten rules into carrier fields
+
+Instead of storing rules as an embedded array, store the constraints as top-level fields on the carrier document:
+
+```javascript
+// Carrier document in MongoDB
+{
+  name: "DHL",
+  costPerKg: 10,
+  deliveryDays: 3,
+  environmentalImpact: 5,
+  originCountry: "SE",        // null if no restriction
+  destinationCountry: null,
+  maxTotalWeight: null,
+  maxPackageWeight: 200,
+  minPackageWeight: null,
+  maxPackageVolume: null
+}
+```
+
+Then eligibility becomes a single `$match` stage. Given a shipment, you pre-compute values in the application layer (heaviest package weight, max package volume, total weight) and build a query:
+
+```javascript
+db.carriers.aggregate([
+  { $match: {
+    $and: [
+      { $or: [{ originCountry: null }, { originCountry: shipment.originCountry }] },
+      { $or: [{ destinationCountry: null }, { destinationCountry: shipment.destinationCountry }] },
+      { $or: [{ maxTotalWeight: null }, { maxTotalWeight: { $gte: totalWeight } }] },
+      { $or: [{ maxPackageWeight: null }, { maxPackageWeight: { $gte: heaviestPackageWeight } }] },
+      { $or: [{ minPackageWeight: null }, { minPackageWeight: { $lte: lightestPackageWeight } }] },
+      { $or: [{ maxPackageVolume: null }, { maxPackageVolume: { $gte: largestPackageVolume } }] },
+    ]
+  }}
+])
+```
+
+**Pros:** Fast — this is a single indexed query. Easy to reason about.
+**Cons:** Less flexible than the current rules array. Adding a new rule type means a schema migration (new field on all carrier documents). Also, it flattens the nice extensible union type into a rigid schema.
+
+### Option B: Keep rules as an embedded array, filter in app code
+
+Keep the current structure as embedded documents in MongoDB. Pull all carriers (or a broad match) and run eligibility checks in the application layer, just as you do now.
+
+**Pros:** Preserves extensibility — adding new rule types requires zero schema changes. Matches the current codebase design perfectly.
+**Cons:** You're pulling more data from the DB than needed. Fine for a small carrier set, but less efficient at scale.
+
+**Realistic take:** With a carrier catalog of tens or even a few hundred carriers, Option B is perfectly fine. You'd only need Option A if the catalog grew to thousands. For your assignment scope, Option B is the right call — it's simpler, more extensible, and the current code transitions directly.
+
+---
+
+## Scoring in MongoDB
+
+Here's where it gets more interesting. The weighted normalized approach needs **two logical passes**:
+
+1. Find the min/max of each factor across the eligible set
+2. Normalize each carrier's values relative to those min/max
+
+### Can MongoDB do this in one pipeline? **Yes**, using `$setWindowFields` (available since MongoDB 5.0):
+
+```javascript
+db.carriers.aggregate([
+  // ... eligibility $match stage ...
+
+  // Compute shipment-specific cost
+  { $addFields: { cost: { $multiply: ["$costPerKg", totalWeight] } } },
+
+  // Get min/max across the entire eligible set in one pass
+  { $setWindowFields: {
+    output: {
+      minCost: { $min: "$cost", window: { documents: ["unbounded", "unbounded"] } },
+      maxCost: { $max: "$cost", window: { documents: ["unbounded", "unbounded"] } },
+      minDays: { $min: "$deliveryDays", window: { documents: ["unbounded", "unbounded"] } },
+      maxDays: { $max: "$deliveryDays", window: { documents: ["unbounded", "unbounded"] } },
+      minEnv:  { $min: "$environmentalImpact", window: { documents: ["unbounded", "unbounded"] } },
+      maxEnv:  { $max: "$environmentalImpact", window: { documents: ["unbounded", "unbounded"] } },
+    }
+  }},
+
+  // Normalize and compute weighted score
+  { $addFields: {
+    score: { $add: [
+      { $multiply: [{ $cond: [
+        { $eq: ["$maxCost", "$minCost"] }, 1.0,
+        { $subtract: [1, { $divide: [
+          { $subtract: ["$cost", "$minCost"] },
+          { $subtract: ["$maxCost", "$minCost"] }
+        ]}]}
+      ]}, 0.4] },
+      // ... same pattern for delivery and environment ...
+    ]}
+  }},
+
+  { $sort: { score: -1 } },
+
+  // Clean up the intermediate fields
+  { $project: { minCost: 0, maxCost: 0, minDays: 0, maxDays: 0, minEnv: 0, maxEnv: 0 } }
+])
+```
+
+This works, but it's **dense aggregation code** — harder to read, test, and generate reasoning strings from.
+
+---
+
+## My Honest Assessment
+
+| Aspect | In MongoDB | In Application Code |
+|---|---|---|
+| **Eligibility filtering** | Works well (especially Option A) | Works well (current approach) |
+| **Normalization + scoring** | Possible but verbose/complex | Clean, testable, easy to explain |
+| **Generating reasoning strings** | Awkward in aggregation | Natural — just build strings in JS |
+| **Testability** | Requires integration tests | Pure unit tests |
+| **Performance** | Marginally better (fewer round trips) | Negligible difference for small carrier sets |
+
+### Recommendation
+
+**Hybrid approach:** Do eligibility filtering in the database (it's a natural fit for `$match`), but keep scoring in the application layer. This is a common and pragmatic pattern — let the DB do what it's good at (filtering/indexing), and let the application do what it's good at (complex business logic with readable code and rich output).
+
+The good news is that if you structure your scoring service as a pure function that takes an array of offers and returns scored offers, it's **completely agnostic** about where the data came from. Transitioning eligibility to MongoDB later wouldn't require touching the scoring code at all. The current architecture already supports this clean separation.
+
+So to directly answer your question: Strategy 1 works fine with MongoDB. You just wouldn't want to push the normalization logic *into* the database — keep it in the application layer where it's testable and can produce rich reasoning output.
+
+# Me
+You suggest that we do the scoring/sorting in the application layer. What about if we wanted to add pagination later?
+
+# AI
+Excellent question — this is the exact right thing to stress-test. Pagination and application-layer scoring are inherently in tension, and it's worth understanding why.
+
+## The Core Tension
+
+Normalized scoring is a **full-set operation** — you need the min/max across *all* eligible carriers before you can score *any* of them. Pagination is the opposite — its whole purpose is to avoid loading the full set. These two goals conflict.
+
+If you score in the app layer and want page 3, you still have to:
+1. Pull **all** eligible carriers from the DB
+2. Score **all** of them
+3. Sort **all** of them
+4. Slice out page 3
+
+At that point, the DB-level pagination benefit is gone.
+
+## But Does It Actually Matter Here?
+
+Realistically, **carrier catalogs are small datasets**. Even a large logistics platform typically has dozens to low hundreds of carriers, not millions. And the eligibility filter shrinks that further. Paginating an in-memory array of 50 scored offers is essentially free.
+
+So for this project — and likely for a long time after — **in-memory pagination is the pragmatic answer** and it's totally fine. You'd just add a `skip`/`limit` slice after sorting:
+
+```typescript
+const allScoredOffers = scoreOffers(eligibleOffers); // already sorted
+const page = allScoredOffers.slice(offset, offset + pageSize);
+```
+
+## But If Scale Actually Demanded DB Pagination...
+
+If you ever did reach the point where the carrier set was large enough to warrant it, you'd have three paths:
+
+### 1. Move scoring into the aggregation pipeline
+
+The `$setWindowFields` approach I showed earlier actually handles this well. MongoDB computes the min/max across the full eligible set internally, normalizes, sorts, and *then* you can `$skip`/`$limit`:
+
+```javascript
+db.carriers.aggregate([
+  { $match: { /* eligibility */ } },
+  { $addFields: { cost: { $multiply: ["$costPerKg", totalWeight] } } },
+  { $setWindowFields: { /* compute min/max across full set */ } },
+  { $addFields: { /* normalize + compute score */ } },
+  { $sort: { score: -1 } },
+  { $skip: offset },
+  { $limit: pageSize }
+])
+```
+
+MongoDB handles the full-set computation internally and only returns the page you asked for. This works, but you'd sacrifice readability and the ability to generate rich reasoning strings easily.
+
+### 2. Switch to absolute scoring (Strategy 2)
+
+If pagination at the DB level became a hard requirement, this is the strongest argument for absolute scoring over normalized scoring. Since each carrier's score is computed independently (no need to know min/max across the set), you can trivially:
+
+```javascript
+db.carriers.aggregate([
+  { $match: { /* eligibility */ } },
+  { $addFields: { score: { /* compute from fixed thresholds */ } } },
+  { $sort: { score: -1 } },
+  { $skip: offset },
+  { $limit: pageSize }
+])
+```
+
+No two-pass problem at all. Every document is scored in isolation.
+
+### 3. Pre-compute and cache scores
+
+Score all eligible carriers once, cache the sorted results (in Redis, in a temp collection, etc.), and paginate against the cache. Useful if the same shipment is queried multiple times.
+
+## Summary
+
+| Approach | Pagination-Friendly? | Explainability | Complexity |
+|---|---|---|---|
+| Normalized scoring in app (current plan) | ✅ In-memory pagination, fine for small catalogs | ✅ Excellent | Low |
+| Normalized scoring in DB (`$setWindowFields`) | ✅ True DB pagination | ⚠️ Hard to generate reasoning | High |
+| Absolute scoring in DB | ✅ True DB pagination | ✅ Good | Medium |
+| Pre-compute + cache | ✅ True pagination | ✅ Excellent | Medium-High |
+
+**My recommendation stays the same:** go with normalized scoring in the application layer for now. Carrier catalogs are naturally small, and in-memory pagination handles that comfortably. If you wanted, you could note this in the README's "What's Next" section — something like *"If the carrier catalog grows significantly, scoring could be moved into a MongoDB aggregation pipeline using `$setWindowFields`, or switched to absolute threshold-based scoring for simpler DB-level pagination."* That shows you've thought about the tradeoff without over-engineering for it now.
+
+# Me
+Let's go with normalized score in app. Go ahead and implement that for me.
+
+# AI
+[5 tools called]
+
+Now let me update the shipment service to integrate the scoring and clean up the TODOs:
+
+[4 tools called]
+
+No lint errors. Let me verify everything compiles cleanly:
+
+[3 tools called]
+
+Let me also run the existing tests to make sure nothing is broken:
+
+[1 tool called]
+
+All 47 existing tests pass and the project compiles cleanly. Here's a summary of what I implemented:
+
+### Changes Made
+
+**`src/domain/Offer.ts`** — Split into two types:
+- `UnscoredOffer` — the original shape (carrier name, cost, delivery days, environmental impact)
+- `Offer` — extends `UnscoredOffer` with `score` and `reasoning` fields
+
+**`src/services/scoringService.ts`** — New module with the scoring algorithm:
+- `scoreOffers(unscoredOffers)` — normalizes cost, delivery days, and environmental impact to 0–1 (lower raw values → higher scores), applies configurable weights (cost 40%, delivery 35%, environment 25%), and returns offers sorted best-first
+- Handles edge cases: empty array returns `[]`, single offer gets a perfect score of 1.0, identical values across all carriers normalize to 1.0
+- Each offer gets a human-readable reasoning string like: `"Score: 0.82 | Cost: 500 SEK → 0.95 (×40%) + Delivery: 3 days → 0.70 (×35%) + Environment: 5 → 0.75 (×25%)"`
+
+**`src/services/shipmentService.ts`** — Refactored to use the scoring service and extracted the TODOs into proper helper functions:
+- `getTotalWeight(shipment)` — computes total weight accounting for quantities
+- `isEligible(carrier, shipment)` — checks all of a carrier's rules
+- `buildUnscoredOffer(carrier, shipment)` — maps a carrier to an unscored offer
+- `getOffers()` now pipelines: filter → build unscored offers → score & rank
+
+All helpers are exported, making them independently testable.
+
+# Me
+I'd like you to write some tests for the new scoringService. I've temporarily removed the implementation so that your tests will be unbiased towards the implementation details. But I've left const WEIGHTS in there, since that should of course affect the results. I'm not sure whether or not the function's documentation is complete enough to write the tests - if they aren't, ask me for details before writing the test.
+
+# AI
+[8 tools called]
+
+Let me check the existing test setup and patterns before I assess whether the docs are sufficient.
+
+[4 tools called]
+
+The documentation is almost complete enough, but I have a couple of questions before writing the tests:
+
+1. **Single offer / tied factors**: The normalization formula involves dividing by the range (worst − best). When there's only one offer—or when all offers share the same value for a given factor—that range is zero. What should the normalized value be in that case? Common choices are `1` (treat as "best possible"), `0`, or `0.5`.
+
+2. **`reasoning` format**: Should I assert anything specific about the `reasoning` string, or just that it's non-empty? For example, does it include the individual factor scores, the weight breakdown, or is it free-form text?
+
+# Me
+For the single offer, we are treating the normalized value as 1.
+I think we can skip asserting the reasoning format for now.  More extensive/structured format for reasons is probably out of scope for right now. Just check that it has something there.
+
+# AI
+Got it — normalized to 1 when the range is zero, and just assert `reasoning` is a non-empty string. I have everything I need. Let me write the tests.
+
+[2 tools called]
+
+Clean — no lint errors. Here's a summary of the test file I created at `src/services/scoringService.test.ts`:
+
+**Test groups:**
+
+| Group | What it verifies |
+|---|---|
+| **Empty input** | Returns `[]` for no offers |
+| **Single offer** | Gets a perfect score of 1.0; original fields preserved |
+| **Output shape** | Each result has a numeric `score` and non-empty `reasoning` string |
+| **Two offers** | Hand-calculated weighted normalized scores (0.65 and 0.35) |
+| **Three offers** | Normalization across a larger set with non-trivial fractions (e.g. 5/9) |
+| **Extreme cases** | Best-in-all → 1.0, worst-in-all → 0.0 |
+| **Tied factor** | When a factor is identical across all offers it normalizes to 1; fully identical offers all get 1.0 |
+| **Sorting** | Results come back descending by score, best first |
+| **Weights influence** | Isolates each weight — cost (0.4) > delivery (0.35) > environment (0.25) |
+
+Every numeric expectation is hand-calculated from the normalization formula `(worst − value) / (worst − best)` and the weights `{cost: 0.4, delivery: 0.35, environment: 0.25}`, so they'll validate the algorithm without being biased by implementation details.

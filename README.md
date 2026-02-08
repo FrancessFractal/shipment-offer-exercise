@@ -117,11 +117,17 @@ I add some todos in places where I'd ideally like to break things out into separ
 Then I temporarily remove the implemenation, ask it to write tests, add the implementation back, and check that the tests pass.
 I read through the implementation and tests to make sure they make sense.
 
+I move on to the same "Ask mode" strategy I used to brainstorm eligibility checking, but for the scoring algorithm this time.
+I notice that this time it doesn't seem to be thinking about Mongo extensibility, so I mention it real quick mostly to nudge it to be taking that into consideration.
+It gives some recommendations, but this time its main recommendation seems like the best option, so I move ahead with it.
+I do the whole "delete the implemenation before asking it to write the unit tests" thing again.
+
 [//]: # (TODO: I will continue filling this in as I go)
 
 #### How I Validated the AIs Work
 * In some cases, I simply proofread the changes. Quick and effective early on when setting up boilerplate and other relatively simple code.
 * In other cases, when I want the AI to write tests for its own work, I remove the implementation before asking the AI to write the tests. I also ask the AI to generate tests in a separate thread, so that it doesn't have access to the implementation via its context window. This helps ensure the AI is unbiased by the implementation details.
+* From time to time throughout the process, I checked the endpoint manually with different values, seeing what offers it returned and verifying that it was working as expected.
 
 [//]: # (TODO: I will fill this in as I go)
 
@@ -131,6 +137,7 @@ I read through the implementation and tests to make sure they make sense.
 Its top recommendation was to use an "eligibility" field on the carrier datatype, but I opted for its second recommendation, where we instead have an array of "eligibilityRules".
 The second option will be better (more extensible) in the long run, but the AI thought the first option would be simpler for right now and we could switch to the second option at a later point in time.
 But I saw no reason why we shouldn't just go with the second option from the start.
-* I made adjustments to its implementation of eligibility checking. Its initial implementation to eligiblityService took a carrier and a shipment, but I thought it was more sensible to have the function to have it take a single eligibilityRule and a shipment. 
+* I made adjustments to its implementation of eligibility checking. Its initial implementation to eligiblityService took a carrier and a shipment, but I thought it was more sensible to have the function to have it take a single eligibilityRule and a shipment.
+* I adjusted the implementation of the scoring algorithm to include `factors: FactorScore[]` in the offer, as structured data alongside reasoning.
 
 [//]: # (TODO: I will fill this in as I go.)
