@@ -59,6 +59,7 @@ However, we should make plans to migrate towards MongoDB in the near future.
 
 ## Dependencies
 * **express** - needed to run an http server
+* **zod** - used for validation. Much better to use a library for this than try to hom-brew it.
 
 [//]: # (TODO: I'm expected to document and justify any dependencies we add. We should keep dependencies minimal.)
 
@@ -74,6 +75,8 @@ Then, to run locally, use `npm run dev`
 [//]: # (TODO: the assignment requested that I document my AI usage - in these sections below, and in the AI_PROMPTS.md file)
 
 #### Tools Used
+Cursor, Opus 4.6
+
 [//]: # (TODO: I will fill this in as I go)
 
 #### My Workflow
@@ -85,9 +88,29 @@ I copy-pasted some parts, but in others I reworded/reframed it as a description 
 I left TODOs throughout the readme as placeholders for any remaining sections/information that would need updating before finalizing my work, as well as sections the assignment specs specifically asked me to include in the readme.
 This serves not only as a reminder for myself to go back later and finish things off, but also to give the AI a picture of where our focus should be.
 
+My first request to the AI was to set up some boilerplate just to quickly add some structure to the codebase, adding a controller, service, etc. I proofread the output and was satisfied with the result.
+The AI was a little over-eager and created type definitions for Carrier and Offer sooner than I had intended.
+But the type definitions it created were reasonable (at least as a starting point), so I asked it to convert the carriers comment block into an array of Carrier objects.
+I proofread the output, comparing it against the specification pdf.
+
+My next priority was setting up validation.
+This is something worth using a dependency for, but I have no strong preferences for which validation package to use as long as it's a well-designed and well-supported package.
+The AI went with Zod, which is a solid choice, and set it up as middleware - also a good choice.
+I proofread the changes and the validation checks it added looked reasonable.
+The only major issue I saw was that the AI used some deprecated imports from zod, so I asked it to update them.
+A minor issue is that it allows most strings for country, when perhaps it would be better to limit it to ISO country codes.
+I leave myself a todo to check back on later and move on.
+
+Next, I wanted to quickly generate some tests for the validation rules we just added.
+To keep the AI unbiased, I temporarily removed the schema definition so that it will generate the tests without any bias introduced from the implementation/context window.
+I proofread the generated tests, and all seem like sensible validation rules.
+After I add the schema definition back, all tests pass, so I'm satisfied with the result.
+
 [//]: # (TODO: I will continue filling this in as I go)
 
 #### How I Validated the AIs Work
+* In some cases, I simply proofread the changes. Quick and effective early on when setting up boilerplate and other relatively simple code.
+* In other cases, when I want the AI to write tests for its own work, I remove the implementation before asking the AI to write the tests. I also ask the AI to generate tests in a separate thread, so that it doesn't have access to the implementation via its context window. This helps ensure the AI is unbiased by the implementation details.
 [//]: # (TODO: I will fill this in as I go)
 
 #### Independent Decisions
