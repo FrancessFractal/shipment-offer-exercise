@@ -6,53 +6,39 @@ export const carriers: Carrier[] = [
     costPerKg: 10,
     deliveryDays: 3,
     environmentalImpact: 5,
-    eligibility: {
-      shipment: {
-        originCountry: 'SE',
-      },
-      package: {
-        maxWeight: 200,
-      },
-    },
+    rules: [
+      { scope: 'shipment', type: 'originCountry', value: 'SE' },
+      { scope: 'package', type: 'maxWeight', value: 200 },
+    ],
   },
   {
     name: 'Bring',
     costPerKg: 15,
     deliveryDays: 2,
     environmentalImpact: 7,
-    eligibility: {
-      package: {
-        minWeight: 20,
-        maxWeight: 300,
-      },
-    },
+    rules: [
+      { scope: 'package', type: 'minWeight', value: 20 },
+      { scope: 'package', type: 'maxWeight', value: 300 },
+    ],
   },
   {
     name: 'FedEx Express',
     costPerKg: 33,
     deliveryDays: 1,
     environmentalImpact: 11,
-    eligibility: {
-      shipment: {
-        maxWeight: 250,
-      },
-      package: {
-        maxVolume: 2000,
-      },
-    },
+    rules: [
+      { scope: 'shipment', type: 'maxTotalWeight', value: 250 },
+      { scope: 'package', type: 'maxVolume', value: 2000 },
+    ],
   },
   {
     name: 'DSV Green',
     costPerKg: 20,
     deliveryDays: 5,
     environmentalImpact: 1,
-    eligibility: {
-      shipment: {
-        destinationCountry: 'SE',
-      },
-      package: {
-        maxWeight: 100,
-      },
-    },
+    rules: [
+      { scope: 'shipment', type: 'destinationCountry', value: 'SE' },
+      { scope: 'package', type: 'maxWeight', value: 100 },
+    ],
   },
 ];

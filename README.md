@@ -106,12 +106,31 @@ To keep the AI unbiased, I temporarily removed the schema definition so that it 
 I proofread the generated tests, and all seem like sensible validation rules.
 After I add the schema definition back, all tests pass, so I'm satisfied with the result.
 
+Now I've gotten the boilerplate-y stuff out of the way it's time to switch to the core issues of the assignment.
+I switch to Ask mode and am focused more on brainstorming than generating code.
+I ask for suggestions on eligibility checking and it gives a few options, as well as raises a few concerns it has about the assignment.
+It's generally aligned with my own thoughts and concerns, which is a promising sign that intial setup of adding relevant context into the readme is paying off.
+For example, it seems to understand that even though we're using a hard-coded carrier array right now, we should be designing everything for use with Mongo and explains how well the different options will work in Mongo, even without me having asked for that. 
+
+I'm satisfied with one of its suggestions for eligibility checking, so I ask it to implement it. I make some adjustments to the implementation to make things a little more testable.
+I add some todos in places where I'd ideally like to break things out into separate functions for reusability/testing.
+Then I temporarily remove the implemenation, ask it to write tests, add the implementation back, and check that the tests pass.
+I read through the implementation and tests to make sure they make sense.
+
 [//]: # (TODO: I will continue filling this in as I go)
 
 #### How I Validated the AIs Work
 * In some cases, I simply proofread the changes. Quick and effective early on when setting up boilerplate and other relatively simple code.
 * In other cases, when I want the AI to write tests for its own work, I remove the implementation before asking the AI to write the tests. I also ask the AI to generate tests in a separate thread, so that it doesn't have access to the implementation via its context window. This helps ensure the AI is unbiased by the implementation details.
+
 [//]: # (TODO: I will fill this in as I go)
 
 #### Independent Decisions
+* Consider narrowing validation for "country". This is something the AI missed entirely.
+* I asked the AI to suggest a few options for eligibility checking.
+Its top recommendation was to use an "eligibility" field on the carrier datatype, but I opted for its second recommendation, where we instead have an array of "eligibilityRules".
+The second option will be better (more extensible) in the long run, but the AI thought the first option would be simpler for right now and we could switch to the second option at a later point in time.
+But I saw no reason why we shouldn't just go with the second option from the start.
+* I made adjustments to its implementation of eligibility checking. Its initial implementation to eligiblityService took a carrier and a shipment, but I thought it was more sensible to have the function to have it take a single eligibilityRule and a shipment. 
+
 [//]: # (TODO: I will fill this in as I go.)

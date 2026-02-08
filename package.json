@@ -6,8 +6,8 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsc -w & node --watch dist/index.js",
-    "test": "vitest run",
-    "test:watch": "vitest"
+    "test": "vitest run --exclude \"dist/**\"",
+    "test:watch": "vitest --exclude \"dist/**\""
   },
   "dependencies": {
     "express": "^5.2.1",
