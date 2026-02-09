@@ -38,14 +38,15 @@ If low cost is important, for example, we use a higher weight as a multipler for
 We use the formula `normalizedCost * costWeight + normalizedDelivery * deliveryWeight + normalizedEnvironment * environmentWeight` to calculate a final score accounting for all three factors.
 
 ### Offer
-Each offer must contain the cost of the shipment, which carrier it belongs to, delivery time, environmental impact, a calculated score, and the reasoning behind the score.
+Each offer contains the cost of the shipment, which carrier it belongs to, delivery time, environmental impact, a calculated score, and the reasoning behind the score.
+For transparency, we include `factors: FactorScore[]` explaining the weightings the algorithm used, normalization, etc.
 
 ### Input validation
-The API should validate incoming shipment data to ensure it meets the expected format and requirements.
+The API validates incoming shipment data to ensure it meets the expected format and requirements.
+This is a simple Zod implementation.
 
 ### Testing
-There should be unit tests for the most critical code paths.
-Full coverage is not required.
+There are unit tests for the eligibility service and the scoring service, as well as validation.
 
 ## Limitations and Tradeoffs
 * Validation does not currently check that county is a valid ISO code. Instead, it simply accepts strings 2 characters long. I didn't think it was an effective use of time going too deep into validation right now. Zod doesn't seem to have validation rules for this out of the box, but perhaps some other library does.
@@ -64,6 +65,7 @@ Either it could feed it the weights it want, or use presets like "budget-conscio
 * Update buildUnscoredOffer to calculate an environmental impact score that's shipment-specific.
 * More test coverage. Maybe e2e tests. And also, ShipmentService is untested right now. It's relatively simple so I left it out, but it's always good to fix coverage.
 * Eligibility feedback. Maybe the api could return info about why some carriers are ineligible. That would be particularly useful if they got no results or something. Maybe they need to repackage their stuff into smaller packages to meet requirements.
+* The offer data structure returned by the api could have a carrierId instead of a carrierName. But right now it's just a name because we don't have a database yet.
 
 ## MongoDB Data Modeling
 The initial implementation will not have a database or any kind of persistence, and will simply work from a hard-coded carriers list, `carriers.ts`.
