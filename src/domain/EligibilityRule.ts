@@ -1,6 +1,3 @@
-import { Package } from './Package';
-import { Shipment } from './Shipment';
-
 /**
  * Discriminated union of all eligibility rule types.
  * Each rule is self-describing and serializable (important for future MongoDB migration).

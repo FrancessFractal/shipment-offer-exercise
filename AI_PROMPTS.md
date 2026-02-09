@@ -835,3 +835,328 @@ Clean — no lint errors. Here's a summary of the test file I created at `src/se
 | **Weights influence** | Isolates each weight — cost (0.4) > delivery (0.35) > environment (0.25) |
 
 Every numeric expectation is hand-calculated from the normalization formula `(worst − value) / (worst − best)` and the weights `{cost: 0.4, delivery: 0.35, environment: 0.25}`, so they'll validate the algorithm without being biased by implementation details.
+
+# Me
+Can you take a look at my code organization and see if there's any refactoring that should be done? For example, I know there's at least two separate implementations where it calculates the shipment weight. Is there anything else you would recommend refactoring?
+
+# AI
+[12 tools called]
+
+Now let me look at the remaining files — the tests, validation, middleware, routes, and app setup:
+
+[9 tools called]
+
+Great question! I've reviewed the entire codebase. Here's a summary of all the refactoring opportunities I found, starting with the one you already identified:
+
+---
+
+### 1. 🔴 Duplicate total weight calculation (as you noted)
+
+The total weight formula `packages.reduce((sum, pkg) => sum + pkg.weight * pkg.quantity, 0)` exists in two places:
+
+**`shipmentService.ts`** — as a proper reusable function:
+
+```11:16:/Users/magdalena/Code/shipment-offer-backend/src/services/shipmentService.ts
+export function getTotalWeight(shipment: Shipment): number {
+  return shipment.packages.reduce(
+    (sum, pkg) => sum + pkg.weight * pkg.quantity,
+    0,
+  );
+}
+```
+
+**`eligibilityService.ts`** — duplicated inline (with a TODO calling this out!):
+
+```79:84:/Users/magdalena/Code/shipment-offer-backend/src/services/eligibilityService.ts
+  if (rule.scope === 'shipment') {
+    // todo: we should probably relocate this total weight logic for better reuse.
+    const totalWeight = shipment.packages.reduce(
+      (sum, pkg) => sum + pkg.weight * pkg.quantity,
+      0,
+    );
+```
+
+**Fix:** Import and use `getTotalWeight` from `shipmentService.ts` in `eligibilityService.ts`. Or better yet, move `getTotalWeight` to the domain layer (e.g., a `Shipment` utility file or onto the `Shipment` type itself) since both services need it — that avoids a circular-ish dependency where eligibilityService depends on shipmentService.
+
+---
+
+### 2. 🟡 Inline volume calculation could be extracted
+
+Similar to weight, the package volume is computed inline in one place:
+
+```62:68:/Users/magdalena/Code/shipment-offer-backend/src/services/eligibilityService.ts
+    case 'maxVolume': {
+      const volume = pkg.dimensions.width * pkg.dimensions.height * pkg.dimensions.length;
+      if (volume > rule.value) {
+        return `Package ${packageIndex + 1} volume ${volume} cm³ exceeds maximum of ${rule.value} cm³`;
+      }
+      return null;
+    }
+```
+
+**Fix:** Extract a `getVolume(pkg: Package): number` helper function (alongside `getTotalWeight`). As you add more rules, you'll likely need volume in multiple places too. Keeping it in the domain layer makes the eligibility evaluator read more cleanly.
+
+---
+
+### 3. 🟡 Inconsistent module patterns: class vs. plain functions
+
+The services use two different styles:
+
+- `eligibilityService.ts` and `scoringService.ts` → **export plain functions** (functional style)
+- `shipmentService.ts` → **exports a class** `ShipmentService`
+
+But `ShipmentService` holds no real state — it just calls the other services:
+
+```39:50:/Users/magdalena/Code/shipment-offer-backend/src/services/shipmentService.ts
+export class ShipmentService {
+  /**
+   * Given a shipment, return ranked offers from eligible carriers.
+   */
+  getOffers(shipment: Shipment): Offer[] {
+    const unscoredOffers = carriers
+      .filter(carrier => isEligible(carrier, shipment))
+      .map(carrier => buildUnscoredOffer(carrier, shipment));
+
+    return scoreOffers(unscoredOffers);
+  }
+}
+```
+
+**Fix:** Either convert `ShipmentService` to a plain exported function (consistent with the rest of the codebase), **or** — if you want to keep the class — use it as a proper dependency injection point (see next item).
+
+---
+
+### 4. 🟡 No dependency injection — hard to test & inflexible
+
+The carrier data is imported directly as a module-level constant:
+
+```44:46:/Users/magdalena/Code/shipment-offer-backend/src/services/shipmentService.ts
+    const unscoredOffers = carriers
+      .filter(carrier => isEligible(carrier, shipment))
+      .map(carrier => buildUnscoredOffer(carrier, shipment));
+```
+
+And the controller hard-codes its dependency:
+
+```6:9:/Users/magdalena/Code/shipment-offer-backend/src/controllers/shipmentController.ts
+export class ShipmentController {
+  private shipmentService: ShipmentService;
+
+  constructor() {
+    this.shipmentService = new ShipmentService();
+  }
+```
+
+**Fix:** If you keep the class pattern, inject the carrier list (and/or the service) through the constructor:
+
+```typescript
+export class ShipmentService {
+  constructor(private carriers: Carrier[]) {}
+
+  getOffers(shipment: Shipment): Offer[] {
+    const unscoredOffers = this.carriers
+      .filter(carrier => isEligible(carrier, shipment))
+      .map(carrier => buildUnscoredOffer(carrier, shipment));
+    return scoreOffers(unscoredOffers);
+  }
+}
+```
+
+This makes unit testing `ShipmentService` straightforward — you can pass in mock carriers without needing module mocking. Especially important given the comment in `EligibilityRule.ts` about a future MongoDB migration:
+
+```6:6:/Users/magdalena/Code/shipment-offer-backend/src/domain/EligibilityRule.ts
+ * Each rule is self-describing and serializable (important for future MongoDB migration).
+```
+
+---
+
+### 5. 🟢 `isEligible` discards failure reasons
+
+`isEligible` calls `checkEligibility` but throws away the `failedReasons`:
+
+```22:24:/Users/magdalena/Code/shipment-offer-backend/src/services/shipmentService.ts
+export function isEligible(carrier: Carrier, shipment: Shipment): boolean {
+  return carrier.rules.every(rule => checkEligibility(rule, shipment).eligible);
+}
+```
+
+This means when the API returns offers, there's no way for the consumer to know *why* a carrier was excluded. Consider collecting the eligibility results and optionally including rejected carriers + reasons in the response. The data is already computed — it's just being discarded.
+
+---
+
+### Summary of recommended actions
+
+| Priority | Issue | Effort |
+|----------|-------|--------|
+| 🔴 High | Extract `getTotalWeight` to domain layer, remove duplicate | Small |
+| 🟡 Medium | Extract `getVolume` helper to domain layer | Small |
+| 🟡 Medium | Standardize on functions *or* classes (not both) | Small |
+| 🟡 Medium | Inject carriers into `ShipmentService` (prep for DB migration) | Small–Medium |
+| 🟢 Nice-to-have | Surface ineligibility reasons in API response | Medium |
+
+The first two items are quick wins. Items 3–4 set you up well for the MongoDB migration mentioned in the codebase. Want me to walk through any of these in more detail? You can also switch to **Agent mode** if you'd like me to apply any of these refactorings directly.
+
+# Me
+Please make fixes for the duplicate weight calculation. Also for the package volume. Also, align the other services to match @src/services/shipmentService.ts, using dependency injection for them as suggested. For the failedReasons, that doesn't need to make it into the api. The reason the reasons are added was to make sure the function would be easier to debug if there were problems.
+
+# AI
+I'll start by understanding the full dependency graph, then systematically apply all the refactoring.
+
+[2 tools called]
+
+Good, I have the full picture. Let me now implement all the changes. I'll start with the domain helpers file and the service refactoring in parallel:
+
+[9 tools called]
+
+Now let me clean up the unused imports in `EligibilityRule.ts` and check for lint errors:
+
+[2 tools called]
+
+No lint errors. Now let me run the tests:
+
+[3 tools called]
+
+All **59 tests pass** across the 3 source test files. The 3 "failures" are from stale compiled JS in the `dist/` folder (a pre-existing issue unrelated to our changes).
+
+[1 tool called]
+
+All done! Here's a summary of everything that was refactored:
+
+### Changes made
+
+**New file: `src/domain/shipmentUtils.ts`**
+- `getTotalWeight(shipment)` — extracted from the duplicate implementations
+- `getPackageVolume(pkg)` — extracted from the inline calculation in eligibility
+
+**Refactored: `src/services/eligibilityService.ts`**
+- Converted from standalone functions → `EligibilityService` class
+- Now imports `getTotalWeight` and `getPackageVolume` from domain helpers (no more duplicated logic)
+- Moved `isEligible` here from `shipmentService.ts` (it semantically belongs with eligibility)
+- Helper evaluators became `private` methods
+
+**Refactored: `src/services/scoringService.ts`**
+- Converted from standalone function → `ScoringService` class
+- `scoreOffers` is now an instance method
+- `normalize` and `buildReasoning` remain as module-private helpers
+
+**Refactored: `src/services/shipmentService.ts`**
+- Constructor now takes `carriers`, `EligibilityService`, and `ScoringService` via DI
+- `buildUnscoredOffer` is now a `private` method
+- Uses domain `getTotalWeight` instead of its own copy
+- No more standalone exported functions — everything is on the class
+
+**Updated: `src/controllers/shipmentController.ts`**
+- `ShipmentService` is now injected via constructor instead of `new`'d internally
+
+**Updated: `src/routes/shipmentRoutes.ts`**
+- Acts as the **composition root** — wires up `EligibilityService` → `ScoringService` → `ShipmentService` → `ShipmentController`
+
+**Updated: both test files** — instantiate classes instead of calling bare functions
+
+**Cleaned up: `src/domain/EligibilityRule.ts`** — removed unused `Package` and `Shipment` imports
+
+# Me
+Please check the description of the eligibility rules described in @README.md  and check that the implementation in eligibilityService.ts matches.
+
+# AI
+Let me read the relevant files to compare the README description with the implementation.
+
+[4 tools called]
+
+I've read through all the relevant files. Here's my comparison of the README's eligibility rules description against the implementation:
+
+### ✅ Scope System
+**README:** *"Each eligibility rule has a scope (either a shipment-scoped rule or a package-scoped rule)."*
+
+**Implementation:** The `EligibilityRule` discriminated union in `EligibilityRule.ts` correctly defines every variant with either `scope: 'shipment'` or `scope: 'package'`, and `checkEligibility` branches on this scope at line 29/35.
+
+### ✅ Package-Scoped Rule Behavior
+**README:** *"Package-scoped rules can be checked against individual packages in a shipment. If any of the packages fail eligibility, the whole shipment fails eligibility."*
+
+**Implementation:** Matches perfectly — when `scope === 'package'`, the service loops through every package and collects failures. If any package fails, `failedReasons` is non-empty and `eligible` is `false`:
+
+```36:41:/Users/magdalena/Code/shipment-offer-backend/src/services/eligibilityService.ts
+      for (let i = 0; i < shipment.packages.length; i++) {
+        const reason = this.evaluatePackageRule(rule, shipment.packages[i], i);
+        if (reason) {
+          failedReasons.push(reason);
+        }
+      }
+```
+
+### ✅ Shipment-Scoped Rule Behavior
+**README:** *"Shipment-scoped rules apply to the whole shipment, which allows for rules that are based on aggregates across packages within the shipment instead of a single package alone. They may also be based on general properties of the shipment rather than anything to do with the package itself."*
+
+**Implementation:** Both categories of shipment-scoped rules are present:
+- **Aggregate rule:** `maxTotalWeight` uses `getTotalWeight(shipment)` which aggregates across packages
+- **General property rules:** `originCountry` and `destinationCountry` are based on the shipment's addresses, not packages
+
+### ✅ Independent Rule Testing
+**README:** *"Each eligibility rule can be tested against a shipment independently."*
+
+**Implementation:** `checkEligibility(rule: EligibilityRule, shipment: Shipment)` takes a **single** rule and a shipment, exactly as described. This also aligns with the design decision documented in the "Independent Decisions" section of the README (lines 157–159).
+
+### ✅ All-Rules-Must-Pass Logic
+**README:** *"A shipment meets a carrier's eligibility requirements if every rule passes."*
+
+**Implementation:** `isEligible` uses `.every()` to ensure all rules pass:
+
+```18:20:/Users/magdalena/Code/shipment-offer-backend/src/services/eligibilityService.ts
+  isEligible(carrier: Carrier, shipment: Shipment): boolean {
+    return carrier.rules.every(rule => this.checkEligibility(rule, shipment).eligible);
+  }
+```
+
+### ✅ Extensibility Pattern
+**README:** *"To add new kinds of eligibility rules, they need to be registered in the `EligibilityRule` type definition. The evaluation logic must also be added into the eligibility service for that new type."*
+
+**Implementation:** This is exactly the pattern in place — the discriminated union in `EligibilityRule.ts` serves as the registry, and the `switch` statements in `evaluateShipmentRule` / `evaluatePackageRule` contain the evaluation logic. The docstring in `EligibilityRule.ts` even documents these two steps explicitly (lines 5–8).
+
+---
+
+### Summary
+**The implementation is fully consistent with the README description.** Every described behavior — scoped rules, package-level fail-any semantics, shipment-level aggregates, independent rule testing, all-must-pass carrier eligibility, and the extensibility pattern — is faithfully implemented. I found no discrepancies.
+
+## Me
+Please check the description of the scoring algorithm described in @README.md  and check that the implementation in scoringService.ts matches.
+
+## AI
+[2 tools called]
+
+Let me also check the `Offer` type to see the full data model:
+
+[1 tool called]
+
+I've reviewed both the README description (lines 30–38) and the implementation in `scoringService.ts`. Here's my analysis:
+
+## ✅ The implementation matches the README description
+
+### Point-by-point comparison:
+
+| README Description | Implementation | Match? |
+|---|---|---|
+| **Three factors**: cost, delivery time, environmental impact | Three factors used: `cost`, `deliveryDays`, `environmentalImpact` | ✅ |
+| **Each factor has a weighting** indicating importance | `WEIGHTS = { cost: 0.4, delivery: 0.35, environment: 0.25 }` | ✅ |
+| **Normalizes against other scores** using min/max of all offers | Min/max extracted for all three factors across all offers (lines 62–70), then passed to `normalize()` | ✅ |
+| **Score between 0 and 1**, with **1 = best** | `normalize()` returns `1 - (value - min) / (max - min)` — lowest raw value → 1.0, highest → 0.0 | ✅ |
+| **Weights used as multipliers** | Each factor's `weighted` = `normalized * weight` (line 79–81) | ✅ |
+| **Formula**: `normalizedCost × costWeight + normalizedDelivery × deliveryWeight + normalizedEnvironment × environmentWeight` | `factors.reduce((sum, f) => sum + f.weighted, 0)` which sums exactly those three products (line 84) | ✅ |
+
+### Offer structure (README line 41):
+
+> "Each offer must contain the cost of the shipment, which carrier it belongs to, delivery time, environmental impact, a calculated score, and the reasoning behind the score."
+
+The `Offer` type includes all of these: `cost`, `carrierName`, `deliveryDays`, `environmentalImpact`, `score`, and `reasoning`. Plus it includes `factors: FactorScore[]` as structured data, which the README mentions at line 181 as an independent decision.
+
+### Edge cases handled (not described in README but reasonable):
+
+1. **Empty offers list** → returns `[]` (line 43)
+2. **Single offer** → gets a perfect score of `1` since there's nothing to compare against (lines 46–59)
+3. **All values equal for a factor** → `normalize()` returns `1.0` when `max === min` (line 18), avoiding division by zero
+4. **Final score rounding** → rounded to 2 decimal places (line 88)
+
+### One minor note:
+
+The normalization assumes **lower is better** for all three factors (cost, delivery days, environmental impact). This is sensible for cost and delivery time, and aligns with the README's mention (line 63) that environmental impact is "just kind of used as-is" — the code treats lower environmental impact as better. This is a reasonable interpretation, though the README acknowledges the ambiguity about what the environmental impact number represents.
+
+**Bottom line: The implementation faithfully and correctly implements the scoring algorithm described in the README.**

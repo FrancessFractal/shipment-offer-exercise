@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { scoreOffers } from './scoringService';
+import { ScoringService } from './scoringService';
 import { UnscoredOffer } from '../domain/Offer';
+
+const service = new ScoringService();
 
 /* ------------------------------------------------------------------ */
 /*  Helper                                                             */
@@ -21,7 +23,7 @@ function offer(
 
 describe('empty input', () => {
   it('returns an empty array when given no offers', () => {
-    expect(scoreOffers([])).toEqual([]);
+    expect(service.scoreOffers([])).toEqual([]);
   });
 });
 
@@ -31,13 +33,13 @@ describe('empty input', () => {
 
 describe('single offer', () => {
   it('gives a single offer a perfect score of 1', () => {
-    const result = scoreOffers([offer('DHL', 100, 3, 5)]);
+    const result = service.scoreOffers([offer('DHL', 100, 3, 5)]);
     expect(result).toHaveLength(1);
     expect(result[0].score).toBeCloseTo(1.0);
   });
 
   it('preserves the original offer fields', () => {
-    const result = scoreOffers([offer('DHL', 100, 3, 5)]);
+    const result = service.scoreOffers([offer('DHL', 100, 3, 5)]);
     expect(result[0].carrierName).toBe('DHL');
     expect(result[0].cost).toBe(100);
     expect(result[0].deliveryDays).toBe(3);
@@ -51,7 +53,7 @@ describe('single offer', () => {
 
 describe('output shape', () => {
   it('each scored offer includes a numeric score and a non-empty reasoning string', () => {
-    const result = scoreOffers([
+    const result = service.scoreOffers([
       offer('A', 100, 3, 5),
       offer('B', 200, 1, 10),
     ]);
@@ -70,7 +72,7 @@ describe('output shape', () => {
 describe('two offers', () => {
   it('scores correctly using weighted normalized scoring', () => {
     // A: cheap, slow, green   |   B: expensive, fast, dirty
-    const result = scoreOffers([
+    const result = service.scoreOffers([
       offer('A', 100, 3, 5),
       offer('B', 200, 1, 10),
     ]);
@@ -94,7 +96,7 @@ describe('two offers', () => {
 
 describe('three offers', () => {
   it('computes correct normalized scores across three offers', () => {
-    const result = scoreOffers([
+    const result = service.scoreOffers([
       offer('A', 100, 5, 10),
       offer('B', 200, 3, 5),
       offer('C', 300, 1, 1),
@@ -123,7 +125,7 @@ describe('three offers', () => {
 
 describe('extreme cases', () => {
   it('offer that is best in all categories gets a score of 1', () => {
-    const result = scoreOffers([
+    const result = service.scoreOffers([
       offer('Best', 100, 1, 1),
       offer('Worst', 300, 5, 10),
     ]);
@@ -132,7 +134,7 @@ describe('extreme cases', () => {
   });
 
   it('offer that is worst in all categories gets a score of 0', () => {
-    const result = scoreOffers([
+    const result = service.scoreOffers([
       offer('Best', 100, 1, 1),
       offer('Worst', 300, 5, 10),
     ]);
@@ -148,7 +150,7 @@ describe('extreme cases', () => {
 describe('tied factor', () => {
   it('when all offers share the same value for a factor, that factor normalizes to 1 for all', () => {
     // Same cost, different delivery and environment
-    const result = scoreOffers([
+    const result = service.scoreOffers([
       offer('A', 100, 3, 5),
       offer('B', 100, 1, 10),
     ]);
@@ -166,7 +168,7 @@ describe('tied factor', () => {
   });
 
   it('when all offers are identical, all get a perfect score of 1', () => {
-    const result = scoreOffers([
+    const result = service.scoreOffers([
       offer('A', 100, 2, 5),
       offer('B', 100, 2, 5),
     ]);
@@ -181,7 +183,7 @@ describe('tied factor', () => {
 
 describe('sorting', () => {
   it('returns offers sorted by score descending (best first)', () => {
-    const result = scoreOffers([
+    const result = service.scoreOffers([
       offer('Worst', 300, 5, 10),
       offer('Best', 100, 1, 1),
       offer('Mid', 200, 3, 5),
@@ -201,7 +203,7 @@ describe('sorting', () => {
 describe('weights influence', () => {
   it('cost (0.4) outweighs delivery (0.35) which outweighs environment (0.25)', () => {
     // Each offer is best in exactly one factor and worst in the other two
-    const result = scoreOffers([
+    const result = service.scoreOffers([
       offer('CostChamp', 100, 5, 10),
       offer('SpeedChamp', 300, 1, 10),
       offer('GreenChamp', 300, 5, 1),

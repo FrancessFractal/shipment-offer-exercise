@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { checkEligibility, EligibilityResult } from './eligibilityService';
+import { EligibilityService } from './eligibilityService';
 import { Shipment } from '../domain/Shipment';
 import { EligibilityRule } from '../domain/EligibilityRule';
+
+const service = new EligibilityService();
 
 /* ------------------------------------------------------------------ */
 /*  Helper: a baseline shipment that all tests can tweak as needed     */
@@ -27,7 +29,7 @@ describe('originCountry rule', () => {
   const rule: EligibilityRule = { scope: 'shipment', type: 'originCountry', value: 'SE' };
 
   it('is eligible when origin country matches', () => {
-    const result = checkEligibility(rule, baseShipment);
+    const result = service.checkEligibility(rule, baseShipment);
     expect(result.eligible).toBe(true);
     expect(result.failedReasons).toEqual([]);
   });
@@ -37,7 +39,7 @@ describe('originCountry rule', () => {
       ...baseShipment,
       originAddress: { country: 'FI' },
     };
-    const result = checkEligibility(rule, shipment);
+    const result = service.checkEligibility(rule, shipment);
     expect(result.eligible).toBe(false);
     expect(result.failedReasons.length).toBeGreaterThan(0);
   });
@@ -47,7 +49,7 @@ describe('originCountry rule', () => {
       ...baseShipment,
       originAddress: { country: 'se' },
     };
-    const result = checkEligibility(rule, shipment);
+    const result = service.checkEligibility(rule, shipment);
     expect(result.eligible).toBe(false);
   });
 });
@@ -60,7 +62,7 @@ describe('destinationCountry rule', () => {
   const rule: EligibilityRule = { scope: 'shipment', type: 'destinationCountry', value: 'NO' };
 
   it('is eligible when destination country matches', () => {
-    const result = checkEligibility(rule, baseShipment);
+    const result = service.checkEligibility(rule, baseShipment);
     expect(result.eligible).toBe(true);
     expect(result.failedReasons).toEqual([]);
   });
@@ -70,7 +72,7 @@ describe('destinationCountry rule', () => {
       ...baseShipment,
       destinationAddress: { country: 'DK' },
     };
-    const result = checkEligibility(rule, shipment);
+    const result = service.checkEligibility(rule, shipment);
     expect(result.eligible).toBe(false);
     expect(result.failedReasons.length).toBeGreaterThan(0);
   });
@@ -88,7 +90,7 @@ describe('maxTotalWeight rule', () => {
       ...baseShipment,
       packages: [{ quantity: 1, weight: 50, dimensions: { width: 10, height: 10, length: 10 } }],
     };
-    const result = checkEligibility(rule, shipment);
+    const result = service.checkEligibility(rule, shipment);
     expect(result.eligible).toBe(true);
     expect(result.failedReasons).toEqual([]);
   });
@@ -98,7 +100,7 @@ describe('maxTotalWeight rule', () => {
       ...baseShipment,
       packages: [{ quantity: 1, weight: 100, dimensions: { width: 10, height: 10, length: 10 } }],
     };
-    const result = checkEligibility(rule, shipment);
+    const result = service.checkEligibility(rule, shipment);
     expect(result.eligible).toBe(true);
     expect(result.failedReasons).toEqual([]);
   });
@@ -108,7 +110,7 @@ describe('maxTotalWeight rule', () => {
       ...baseShipment,
       packages: [{ quantity: 1, weight: 150, dimensions: { width: 10, height: 10, length: 10 } }],
     };
-    const result = checkEligibility(rule, shipment);
+    const result = service.checkEligibility(rule, shipment);
     expect(result.eligible).toBe(false);
     expect(result.failedReasons.length).toBeGreaterThan(0);
   });
@@ -119,7 +121,7 @@ describe('maxTotalWeight rule', () => {
       packages: [{ quantity: 3, weight: 40, dimensions: { width: 10, height: 10, length: 10 } }],
     };
     // total = 3 * 40 = 120 > 100
-    const result = checkEligibility(rule, shipment);
+    const result = service.checkEligibility(rule, shipment);
     expect(result.eligible).toBe(false);
   });
 
@@ -132,7 +134,7 @@ describe('maxTotalWeight rule', () => {
       ],
     };
     // total = 60 + 50 = 110 > 100
-    const result = checkEligibility(rule, shipment);
+    const result = service.checkEligibility(rule, shipment);
     expect(result.eligible).toBe(false);
   });
 });
@@ -149,7 +151,7 @@ describe('minWeight rule', () => {
       ...baseShipment,
       packages: [{ quantity: 1, weight: 25, dimensions: { width: 10, height: 10, length: 10 } }],
     };
-    const result = checkEligibility(rule, shipment);
+    const result = service.checkEligibility(rule, shipment);
     expect(result.eligible).toBe(true);
     expect(result.failedReasons).toEqual([]);
   });
@@ -159,7 +161,7 @@ describe('minWeight rule', () => {
       ...baseShipment,
       packages: [{ quantity: 1, weight: 20, dimensions: { width: 10, height: 10, length: 10 } }],
     };
-    const result = checkEligibility(rule, shipment);
+    const result = service.checkEligibility(rule, shipment);
     expect(result.eligible).toBe(true);
     expect(result.failedReasons).toEqual([]);
   });
@@ -169,7 +171,7 @@ describe('minWeight rule', () => {
       ...baseShipment,
       packages: [{ quantity: 1, weight: 10, dimensions: { width: 10, height: 10, length: 10 } }],
     };
-    const result = checkEligibility(rule, shipment);
+    const result = service.checkEligibility(rule, shipment);
     expect(result.eligible).toBe(false);
     expect(result.failedReasons.length).toBeGreaterThan(0);
   });
@@ -182,7 +184,7 @@ describe('minWeight rule', () => {
         { quantity: 1, weight: 15, dimensions: { width: 10, height: 10, length: 10 } },
       ],
     };
-    const result = checkEligibility(rule, shipment);
+    const result = service.checkEligibility(rule, shipment);
     expect(result.eligible).toBe(false);
   });
 });
@@ -199,7 +201,7 @@ describe('maxWeight rule', () => {
       ...baseShipment,
       packages: [{ quantity: 1, weight: 100, dimensions: { width: 10, height: 10, length: 10 } }],
     };
-    const result = checkEligibility(rule, shipment);
+    const result = service.checkEligibility(rule, shipment);
     expect(result.eligible).toBe(true);
     expect(result.failedReasons).toEqual([]);
   });
@@ -209,7 +211,7 @@ describe('maxWeight rule', () => {
       ...baseShipment,
       packages: [{ quantity: 1, weight: 200, dimensions: { width: 10, height: 10, length: 10 } }],
     };
-    const result = checkEligibility(rule, shipment);
+    const result = service.checkEligibility(rule, shipment);
     expect(result.eligible).toBe(true);
     expect(result.failedReasons).toEqual([]);
   });
@@ -219,7 +221,7 @@ describe('maxWeight rule', () => {
       ...baseShipment,
       packages: [{ quantity: 1, weight: 250, dimensions: { width: 10, height: 10, length: 10 } }],
     };
-    const result = checkEligibility(rule, shipment);
+    const result = service.checkEligibility(rule, shipment);
     expect(result.eligible).toBe(false);
     expect(result.failedReasons.length).toBeGreaterThan(0);
   });
@@ -232,7 +234,7 @@ describe('maxWeight rule', () => {
         { quantity: 1, weight: 250, dimensions: { width: 10, height: 10, length: 10 } },
       ],
     };
-    const result = checkEligibility(rule, shipment);
+    const result = service.checkEligibility(rule, shipment);
     expect(result.eligible).toBe(false);
   });
 });
@@ -250,7 +252,7 @@ describe('maxVolume rule', () => {
       ...baseShipment,
       packages: [{ quantity: 1, weight: 50, dimensions: { width: 10, height: 10, length: 10 } }],
     };
-    const result = checkEligibility(rule, shipment);
+    const result = service.checkEligibility(rule, shipment);
     expect(result.eligible).toBe(true);
     expect(result.failedReasons).toEqual([]);
   });
@@ -261,7 +263,7 @@ describe('maxVolume rule', () => {
       ...baseShipment,
       packages: [{ quantity: 1, weight: 50, dimensions: { width: 20, height: 10, length: 10 } }],
     };
-    const result = checkEligibility(rule, shipment);
+    const result = service.checkEligibility(rule, shipment);
     expect(result.eligible).toBe(true);
     expect(result.failedReasons).toEqual([]);
   });
@@ -272,7 +274,7 @@ describe('maxVolume rule', () => {
       ...baseShipment,
       packages: [{ quantity: 1, weight: 50, dimensions: { width: 30, height: 20, length: 10 } }],
     };
-    const result = checkEligibility(rule, shipment);
+    const result = service.checkEligibility(rule, shipment);
     expect(result.eligible).toBe(false);
     expect(result.failedReasons.length).toBeGreaterThan(0);
   });
@@ -285,7 +287,7 @@ describe('maxVolume rule', () => {
         { quantity: 1, weight: 50, dimensions: { width: 30, height: 20, length: 10 } },  // 6000 too big
       ],
     };
-    const result = checkEligibility(rule, shipment);
+    const result = service.checkEligibility(rule, shipment);
     expect(result.eligible).toBe(false);
   });
 });
@@ -297,13 +299,13 @@ describe('maxVolume rule', () => {
 describe('EligibilityResult shape', () => {
   it('returns { eligible: true, failedReasons: [] } when the rule passes', () => {
     const rule: EligibilityRule = { scope: 'shipment', type: 'originCountry', value: 'SE' };
-    const result = checkEligibility(rule, baseShipment);
+    const result = service.checkEligibility(rule, baseShipment);
     expect(result).toEqual({ eligible: true, failedReasons: [] });
   });
 
   it('returns { eligible: false, failedReasons: [...] } when the rule fails', () => {
     const rule: EligibilityRule = { scope: 'shipment', type: 'originCountry', value: 'US' };
-    const result = checkEligibility(rule, baseShipment);
+    const result = service.checkEligibility(rule, baseShipment);
     expect(result.eligible).toBe(false);
     expect(Array.isArray(result.failedReasons)).toBe(true);
     expect(result.failedReasons.length).toBeGreaterThan(0);

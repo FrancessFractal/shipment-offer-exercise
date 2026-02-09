@@ -12,11 +12,14 @@ const packageSchema = z.object({
 
 export const shipmentSchema = z.object({
   originAddress: z.object({
-    // TODO: do we want to limit this (and destinationAddress) to specific values? ISO country codes?
-    country: z.string().min(1, 'Origin country is required'),
+    country: z.string()
+      .length(2, 'Origin country should be an ISO country code')
+      .toUpperCase(),
   }),
   destinationAddress: z.object({
-    country: z.string().min(1, 'Destination country is required'),
+    country: z.string()
+      .length(2, 'Destination country should be an ISO country code')
+      .toUpperCase(),
   }),
   packages: z
     .array(packageSchema)

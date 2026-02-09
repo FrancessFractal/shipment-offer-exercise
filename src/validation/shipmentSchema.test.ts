@@ -49,8 +49,18 @@ describe('shipmentSchema', () => {
     expect(() => shipmentSchema.parse(shipment)).toThrow();
   });
 
+  it('rejects a shipment where originAddress.country is an empty string', () => {
+    const shipment = { ...validShipment, originAddress: { country: ''} };
+    expect(() => shipmentSchema.parse(shipment)).toThrow();
+  });
+
   it('rejects a shipment where originAddress.country is not a string', () => {
     const shipment = { ...validShipment, originAddress: { country: 123 } };
+    expect(() => shipmentSchema.parse(shipment)).toThrow();
+  });
+
+  it('rejects a shipment where originAddress.country is a string longer than 2 characters', () => {
+    const shipment = { ...validShipment, originAddress: { country: 'Sweden' } };
     expect(() => shipmentSchema.parse(shipment)).toThrow();
   });
 
@@ -66,8 +76,18 @@ describe('shipmentSchema', () => {
     expect(() => shipmentSchema.parse(shipment)).toThrow();
   });
 
+  it('rejects a shipment where destinationAddress.country is an empty string', () => {
+    const shipment = { ...validShipment, destinationAddress: { country: '' } };
+    expect(() => shipmentSchema.parse(shipment)).toThrow();
+  });
+
   it('rejects a shipment where destinationAddress.country is not a string', () => {
     const shipment = { ...validShipment, destinationAddress: { country: false } };
+    expect(() => shipmentSchema.parse(shipment)).toThrow();
+  });
+
+  it('rejects a shipment where destinationAddress.country is a string longer than 2 characters', () => {
+    const shipment = { ...validShipment, destinationAddress: { country: 'Sweden' } };
     expect(() => shipmentSchema.parse(shipment)).toThrow();
   });
 
